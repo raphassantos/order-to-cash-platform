@@ -1,0 +1,86 @@
+Inventory (inventory-service) — Regras de negócio (DDD leve)
+1) Responsabilidade do serviço
+
+1.1 O Inventory é o dono do estoque (saldo por SKU) e do processo de reserva/liberação.
+1.2 Ele decide se consegue reservar ou não — o Orders não “força” reserva.
+
+2) Capacidades do MVP
+
+2.1 Consultar saldo disponível por SKU (interno/operacional)
+2.2 Reservar estoque para um pedido (por evento “OrderConfirmed/OrderCreated”)
+2.3 Liberar reserva (por cancelamento/falha)
+2.4 Confirmar consumo do estoque (opcional no MVP; pode ficar para quando shipment ocorrer)
+
+3) Conceitos (ubíquos) do Inventory
+
+3.1 OnHand: quantidade física registrada
+3.2 Reserved: quantidade comprometida para pedidos
+3.3 Available: o que pode ser reservado (ex.: onHand - reserved)
+3.4 Reservation: vínculo entre orderId e uma lista de SKUs/quantidades
+
+No MVP, “Available” costuma ser derivado e não precisa ser armazenado.
+
+4) Estados da reserva (mínimo)
+
+4.1 PENDING (opcional) — se você modelar processamento assíncrono interno
+4.2 RESERVED — reserva feita com sucesso
+4.3 REJECTED — não conseguiu reservar (insuficiente / regra)
+4.4 RELEASED — reserva liberada (pedido cancelado, etc.)
+4.5 CONSUMED — estoque efetivamente baixado (opcional no MVP)
+
+5) Regras para reservar estoque
+
+5.1 Disparo: ao consumir evento do Orders (ex.: “OrderConfirmed”).
+5.2 O Inventory deve tentar reservar todos os itens do pedido (estratégia all-or-nothing) no MVP.
+5.3 Se qualquer item não tiver quantidade suficiente:
+5.3.1 A reserva falha (REJECTED)
+5.3.2 Nenhum item deve ficar reservado parcialmente (no MVP)
+
+5.4 Se reservar com sucesso:
+5.4.1 Incrementa Reserved (ou cria Reservation e calcula reservado)
+5.4.2 Publica evento “StockReserved”
+
+6) Regras de liberação de reserva
+
+6.1 Disparos típicos:
+6.1.1 “OrderCancelled”
+6.1.2 “PaymentFailed” (dependendo do seu fluxo)
+6.1.3 Expiração de tempo (v2)
+
+6.2 Ao liberar:
+6.2.1 Reserva deve existir e estar em estado liberável
+6.2.2 Decrementa Reserved (ou marca Reservation como RELEASED)
+6.2.3 Publica evento “StockReleased” (ou equivalente)
+
+7) Regras de consumo do estoque (baixa) — MVP vs v2
+
+7.1 Opção simples (MVP): considerar “RESERVED” suficiente e só baixar depois (v2).
+7.2 Opção mais realista (ainda simples): baixar em “ShipmentShipped” (evento do Fulfillment).
+7.3 Regra: consumo só pode ocorrer se houver reserva ativa correspondente.
+
+8) Idempotência e duplicidade (obrigatório por Kafka)
+
+8.1 O Inventory deve ser idempotente ao receber eventos de Orders:
+8.1.1 Se o mesmo evento chegar 2x, não pode reservar 2x para o mesmo orderId.
+8.1.2 Deve existir “chave” de dedupe (eventId) e/ou “reserva única por orderId”.
+
+8.2 Em caso de reprocessamento:
+8.2.1 Se já está RESERVED, re-publicar o mesmo resultado (ou ignorar) sem alterar saldo.
+
+9) Regras de concorrência (importante no Inventory)
+
+9.1 Reservas concorrentes do mesmo SKU não podem levar o Available abaixo de zero.
+9.2 Você precisa garantir atomicidade (no nível do banco) ao atualizar os números.
+9.3 No MVP, mantenha simples: regra clara de atualização e verificação no commit.
+
+10) Erros e resultados possíveis
+
+10.1 Falha por indisponibilidade: publicar “StockReservationFailed” com motivos (ex.: SKU sem saldo).
+10.2 Falha técnica (DB fora / etc.): aplicar retry e, se necessário, DLQ.
+10.3 Regra importante: falha técnica ≠ falha de negócio.
+
+11) O que NÃO é responsabilidade do Inventory
+
+11.1 Decidir preço, promoções, endereço, dados do pedido
+11.2 Processar pagamento
+11.3 Orquestrar o fluxo inteiro (ele só reage e publica eventos)

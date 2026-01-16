@@ -1,0 +1,87 @@
+Audit Ledger (audit-service) — Regras de negócio (DDD leve)
+1) Responsabilidade do serviço
+
+1.1 O Audit Ledger é o dono de uma projeção de auditoria/linha do tempo baseada em eventos.
+1.2 Ele não participa do fluxo operacional (não bloqueia nada).
+1.3 Ele existe para investigação, troubleshooting e rastreabilidade (por orderId/correlationId/actor).
+
+2) Capacidades do MVP
+
+2.1 Consumir eventos de todos os serviços (Orders/Inventory/Payments/Fulfillment/Notifications)
+2.2 Persistir “audit entries” consultáveis
+2.3 Permitir consulta por:
+2.3.1 orderId
+2.3.2 correlationId
+2.3.3 actorId (quando existir)
+2.3.4 janela de tempo
+
+2.4 Expor timeline ordenada (por occurredAt)
+
+3) Conceitos do BC
+
+3.1 AuditEntry: registro imutável derivado de um evento
+3.2 Timeline: agrupamento lógico por orderId e/ou correlationId
+3.3 Actor: quem causou (humano/sistema) quando aplicável
+3.4 EventEnvelope: metadados + payload bruto/normalizado
+
+4) Regras do que registrar
+
+4.1 Registrar todos os eventos do MVP (ideal) ou um subconjunto inicial (mínimo).
+4.2 Cada AuditEntry deve conter, no mínimo:
+4.2.1 eventId
+4.2.2 eventType
+4.2.3 occurredAt
+4.2.4 sourceService
+4.2.5 correlationId + causationId
+4.2.6 aggregateId (ex.: orderId) quando aplicável
+4.2.7 payload “resumido” (campos principais) + opcional “payload bruto” (se você quiser)
+
+No MVP, mantenha simples: um “resumo” pequeno para consulta rápida e, se quiser, guardar o payload completo como JSON.
+
+5) Idempotência (obrigatória)
+
+5.1 O mesmo evento pode chegar repetido.
+5.2 Regra: não criar AuditEntry duplicado para o mesmo eventId.
+5.3 eventId é a chave natural de dedupe do ledger.
+
+6) Ordenação e consistência temporal
+
+6.1 A timeline deve ser ordenada por occurredAt (ou por um “receivedAt” em caso de falta).
+6.2 Eventos podem chegar fora de ordem; o ledger não “corrige” o domínio, apenas registra.
+6.3 Consultas devem suportar visualizar a ordem real de chegada vs ordem de ocorrência (opcional).
+
+7) Retenção e volume (MVP)
+
+7.1 Definir uma política simples:
+7.1.1 Retenção ilimitada no MVP (ok para portfólio) ou
+7.1.2 Retenção por tempo (ex.: X dias) como “plus”
+7.2 O ledger deve ser eficiente para “buscar por orderId/correlationId”.
+
+8) Reprocessamento (rebuild)
+
+8.1 O ledger deve suportar “rebuild” (reprocessar eventos) sem duplicar (idempotência).
+8.2 Rebuild pode ser:
+8.2.1 Reconsumir desde o início (tópicos)
+8.2.2 Ou reimportar de DLQ (se aplicável)
+
+9) Falhas e operação
+
+9.1 Falhas técnicas → retry/backoff e DLQ (se você aplicar o mesmo padrão).
+9.2 Falhas de parsing/versão de schema:
+9.2.1 Não deve derrubar o serviço
+9.2.2 Deve registrar erro e enviar para DLQ/armazenar como “unparsed entry” (v2)
+
+10) Observabilidade (regras do Audit)
+
+10.1 Métricas mínimas:
+10.1.1 audit_entries_written_total
+10.1.2 audit_write_failures_total
+10.1.3 consumer_lag (se expor)
+10.1.4 dlq_size (se tiver)
+10.2 Logs estruturados sempre com correlationId e eventId.
+
+11) O que NÃO é responsabilidade do Audit Ledger
+
+11.1 Validar ou impedir transições do domínio
+11.2 “Consertar” eventos fora de ordem
+11.3 Ser fonte de verdade (é projeção/espelho)

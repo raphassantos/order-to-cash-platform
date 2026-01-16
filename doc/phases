@@ -1,0 +1,128 @@
+Planejamento de fases
+1. Fase 0 — Fundamentos do produto e do fluxo
+
+1.1 Definir o MVP exato do fluxo (order → reserve → pay → ship → deliver) e o que fica fora
+1.2 Definir o “caminho feliz” em 10–15 passos (só texto)
+1.3 Definir status mínimos (Order/Reservation/Payment/Shipment) e transições essenciais
+1.4 Definir eventos mínimos (nomes + quando disparam + quem consome)
+1.5 Definir padrão de metadados (eventId/correlationId/causationId/occurredAt/sourceService)
+
+2. Fase 1 — Infra e primeiro fluxo funcionando (2 serviços)
+
+Objetivo: colocar um fluxo real rodando ponta-a-ponta com Kafka + DB + outbox, sem “completar o mundo”.
+
+2.1 Repositório e estrutura
+2.1.1 Monorepo ou multirepo (decidir e padronizar)
+2.1.2 Convenções: nomenclatura, padrão de módulos, versionamento inicial
+
+2.2 Infra local (developer experience)
+2.2.1 Docker Compose com: Postgres + Kafka + (UI opcional)
+2.2.2 Observabilidade local mínima (logs JSON + correlationId)
+
+2.3 Kubernetes (dev)
+2.3.1 Cluster dev (kind/minikube)
+2.3.2 Namespaces, configmaps/secrets, ingress (se precisar), storage para Postgres
+2.3.3 Deploy de Kafka (ou uso de stack pronta), e DNS interno
+
+2.4 Serviços do “fluxo mínimo” (recomendação)
+2.4.1 Subir Orders + Inventory primeiro (reservar estoque é o melhor “teste de evento”)
+2.4.2 Cada serviço com seu DB (ou schema separado se você quiser simplificar no início)
+2.4.3 Implementar Outbox + relay em pelo menos 1 serviço já na Fase 1
+
+2.5 Mensageria e confiabilidade
+2.5.1 Criar tópicos mínimos (orders-events, inventory-events)
+2.5.2 Consumidor idempotente (dedupe por eventId)
+2.5.3 Retry básico + DLQ básica (mesmo que simples no começo)
+2.5.4 Definir partition key (provavelmente orderId)
+
+2.6 Operação K8s mínima
+2.6.1 Liveness/readiness/startup probes
+2.6.2 Requests/limits
+2.6.3 Graceful shutdown (SIGTERM) e comportamento do consumer
+2.6.4 Rollout/rollback e logs acessíveis
+
+Saída da Fase 1 (Definition of Done):
+
+Criar pedido → publicar evento → Inventory reserva → publicar evento de retorno → Orders atualiza status
+
+Tudo rodando em compose e em k8s-dev
+
+Outbox funcionando em pelo menos um lado e idempotência no consumo
+
+3. Fase 2 — CI/CD (profissional mínimo)
+
+Objetivo: pipeline repetível, imagem versionada, deploy automático em dev.
+
+3.1 CI (GitHub Actions)
+3.1.1 Build + testes unit/integration (pelo menos unit)
+3.1.2 Lint/format
+3.1.3 Security scan básico (dependências/containers)
+3.1.4 Build e push de imagem (com tags por commit)
+
+3.2 CD (dev)
+3.2.1 Helm charts por serviço (ou chart padrão reutilizável)
+3.2.2 Deploy automático no cluster dev
+3.2.3 Rollback e estratégia simples (ex.: rolling update)
+3.2.4 “Config por ambiente” (values-dev.yaml)
+
+Saída da Fase 2:
+
+PR valida tudo e gera artefatos
+
+Merge em main faz deploy no dev automaticamente
+
+4. Fase 3 — Completar o core do O2C (mais 2 serviços)
+
+Objetivo: fechar o fluxo real do O2C.
+
+4.1 Adicionar Payments
+4.1.1 Autorização/captura/estorno (MVP)
+4.1.2 Idempotência por tentativa e por evento
+4.1.3 Eventos de sucesso/falha consumidos por Orders
+
+4.2 Adicionar Fulfillment
+4.2.1 Criar shipment quando pré-condições atendidas (pedido ok + pago)
+4.2.2 Status shipped/delivered e publicação de eventos
+4.2.3 Orders acompanha status via eventos
+
+Saída da Fase 3:
+
+Fluxo “quase completo” com falhas realistas (estoque/pagamento)
+
+5. Fase 4 — Resiliência e “produção de portfólio”
+
+Objetivo: ficar “cara de empresa”.
+
+5.1 Retry/backoff e DLQ “de verdade”
+5.1.1 Estratégia consistente por consumidor
+5.1.2 Re-drive operável (manual/script)
+5.1.3 Dashboards + alertas simples (DLQ, lag, erro)
+
+5.2 Testes fortes
+5.2.1 Integration com Testcontainers (Postgres + Kafka)
+5.2.2 Component tests focando idempotência/retry/DLQ
+5.2.3 E2E mínimo (compose ou k8s)
+
+5.3 Observabilidade completa
+5.3.1 OpenTelemetry tracing HTTP + Kafka
+5.3.2 Métricas Prometheus essenciais por serviço
+5.3.3 Logs JSON com correlação ponta-a-ponta
+
+6. Fase 5 — Serviços auxiliares e refinamentos
+
+Objetivo: valor adicional sem mexer no core.
+
+6.1 Notifications
+6.1.1 Consumir eventos e enviar mensagens (mock)
+6.1.2 Retry/DLQ e idempotência
+
+6.2 Audit Ledger
+6.2.1 Projeção consultável por orderId/correlationId
+6.2.2 Útil para debugging e “trilha de auditoria”
+
+7. Fase 6 — “Plus” (se sobrar tempo e quiser subir o nível)
+
+7.1 Multi-tenant (básico)
+7.2 Saga explícita (orquestração) como v2
+7.3 K8s advanced: HPA, PodDisruptionBudget, network policies
+7.4 GitOps (ArgoCD/Flux) opcional

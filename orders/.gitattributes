@@ -1,0 +1,6 @@
+# Default: use LF in text files
+* text=auto eol=lf
+
+# Keep Windows scripts as CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf

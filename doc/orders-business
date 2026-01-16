@@ -1,0 +1,89 @@
+Orders (orders-service) — Regras de negócio (DDD leve)
+1) Responsabilidade do serviço
+
+1.1 O Orders é o dono do ciclo de vida do pedido (Order).
+1.2 Ele guarda o snapshot do que foi “comprado” no momento do pedido (preço final, itens, endereço de entrega, etc.).
+1.3 Ele não altera estoque, não processa pagamento, não cria shipment: isso é dos outros BCs.
+
+2) Capacidades do MVP
+
+2.1 Criar pedido (rascunho ou já confirmado — você decide no MVP)
+2.2 Confirmar pedido (travar o conteúdo do pedido e iniciar o fluxo)
+2.3 Cancelar pedido (quando permitido)
+2.4 Consultar pedido e histórico de mudanças (mínimo)
+
+3) Estados do pedido (mínimo para O2C)
+
+3.1 DRAFT (opcional) — pedido editável
+3.2 CONFIRMED — pedido “fechado”, pode iniciar reserva/pagamento
+3.3 REJECTED — não prossegue (ex.: falhou validação ou estoque)
+3.4 CANCELLED — encerrado por cancelamento permitido
+3.5 COMPLETED — entregue (final feliz)
+
+Observação: “PAID”, “RESERVED”, “SHIPPED” podem ser estados do pedido ou podem ser subestados internos via “flags”/campos derivados de eventos. No MVP, escolha o mais simples.
+
+4) Regras de criação e edição
+
+4.1 Um pedido só pode ser editado enquanto estiver em estado editável (ex.: DRAFT).
+4.2 Ao confirmar, o pedido passa a ter snapshot imutável dos itens e do endereço.
+4.3 Alterações posteriores (ex.: endereço) no MVP: ou não permite, ou permite só em estado bem inicial (você decide).
+
+5) Regras de confirmação
+
+5.1 Confirmar pedido significa:
+5.1.1 Validar campos mínimos (itens, endereço, etc.)
+5.1.2 Congelar snapshot
+5.1.3 Iniciar o fluxo publicando evento de “pedido confirmado/criado”
+
+5.2 Um pedido não pode ser confirmado se:
+5.2.1 Não tem itens válidos
+5.2.2 Já foi confirmado/cancelado/rejeitado/completado
+
+6) Regras de cancelamento
+
+6.1 Cancelamento é permitido apenas se o pedido estiver em “janela cancelável”. Exemplos comuns:
+6.1.1 Antes de shipment criado/enviado
+6.1.2 Ou antes de captura do pagamento (dependendo da sua modelagem)
+
+6.2 Ao cancelar, o Orders deve:
+6.2.1 Registrar motivo e ator (quando aplicável)
+6.2.2 Publicar evento “OrderCancelled” para:
+
+Inventory liberar reserva (se existir)
+
+Payments estornar/void (se aplicável)
+
+Fulfillment parar processo (se aplicável)
+
+Notifications avisar usuário
+
+7) Regras de reação a eventos (o que o Orders “ouve”)
+
+7.1 Inventory
+7.1.1 Se “StockReserved”: pedido passa para “reservado” (como estado ou flag)
+7.1.2 Se “StockReservationFailed”: pedido vai para REJECTED (ou “ON_HOLD” se você quiser permitir retry)
+
+7.2 Payments
+7.2.1 Se “PaymentAuthorized/Captured”: pedido marca pago (ou avança estado)
+7.2.2 Se “PaymentFailed”: pedido vai para estado de falha (ex.: REJECTED ou “PAYMENT_FAILED”)
+
+7.3 Fulfillment
+7.3.1 Se “ShipmentCreated/Shipped/Delivered”: atualiza tracking/status
+7.3.2 Se “Delivered”: pedido vai para COMPLETED
+
+8) Regras de consistência e concorrência (MVP)
+
+8.1 Orders deve aceitar que eventos chegam at-least-once (pode repetir).
+8.2 Orders deve lidar com eventos fora de ordem de forma defensiva (mínimo: ignorar transições inválidas).
+8.3 “Fonte da verdade”: o pedido muda de estado por comandos locais (create/confirm/cancel) e por eventos externos (reserva/pagamento/entrega).
+
+9) Histórico e auditoria (mínimo)
+
+9.1 Registrar toda transição relevante (quem/quando/o quê).
+9.2 Guardar correlationId para rastrear o fluxo.
+
+10) O que NÃO é responsabilidade do Orders
+
+10.1 Controlar saldo de estoque ou reservar diretamente
+10.2 Implementar gateway de pagamento
+10.3 Decidir logística/roteamento/warehouse (no MVP pode ser simplificado, mas continua no Fulfillment)

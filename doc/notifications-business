@@ -1,0 +1,106 @@
+Notifications (notification-service) — Regras de negócio (DDD leve)
+1) Responsabilidade do serviço
+
+1.1 O Notifications é o dono do envio de notificações disparadas por eventos do domínio (email/sms/push).
+1.2 Ele deve ser assíncrono, resiliente e idempotente.
+1.3 Ele não muda estado de Orders/Payments/Fulfillment — apenas comunica.
+
+2) Capacidades do MVP
+
+2.1 Consumir eventos relevantes e gerar “mensagens” de notificação
+2.2 Enviar por um canal (no MVP: email fake/log; SMS fake)
+2.3 Implementar retry/backoff e DLQ
+2.4 Evitar envio duplicado (idempotência)
+2.5 Suportar templates simples por tipo de evento
+
+3) Eventos que disparam notificação (MVP sugerido)
+
+3.1 Do Orders
+3.1.1 OrderConfirmed (pedido confirmado)
+3.1.2 OrderCancelled (pedido cancelado)
+3.1.3 OrderRejected (pedido rejeitado)
+
+3.2 Do Payments
+3.2.1 PaymentCaptured (pagamento aprovado)
+3.2.2 PaymentFailed (pagamento falhou)
+3.2.3 PaymentRefunded (estorno efetuado)
+
+3.3 Do Fulfillment
+3.3.1 ShipmentShipped (pedido enviado)
+3.3.2 ShipmentDelivered (pedido entregue)
+
+No MVP, escolha um subconjunto pequeno para não virar overengineering: por exemplo 1 evento por etapa (confirmado, pago, enviado, entregue, cancelado).
+
+4) Conceitos do BC
+
+4.1 Notification: registro de uma notificação a ser enviada (ou já enviada)
+4.2 Channel: email/sms (no MVP, 1 canal)
+4.3 Template: modelo da mensagem por “tipo de evento”
+4.4 DeliveryAttempt: tentativas de envio (contador + erro)
+
+5) Estados da notificação (mínimo)
+
+5.1 PENDING (criada, aguardando envio)
+5.2 SENDING (opcional)
+5.3 SENT (enviado com sucesso)
+5.4 FAILED (falha definitiva, após tentativas)
+5.5 DEAD_LETTERED (quando foi para DLQ)
+
+6) Regras de criação de notificação
+
+6.1 Ao consumir um evento:
+6.1.1 Selecionar template com base no tipo de evento
+6.1.2 Resolver destinatário (no MVP, pode vir do snapshot do pedido ou ser “fake user”)
+6.1.3 Criar Notification com correlationId do evento
+
+6.2 Regras importantes:
+6.2.1 O serviço não deve exigir chamadas síncronas para descobrir dados (para não acoplar)
+6.2.2 Se faltar dado essencial (sem destinatário), tratar como falha de negócio do Notifications (não travar o fluxo)
+
+7) Regras de envio
+
+7.1 Para enviar:
+7.1.1 Montar mensagem a partir do template + payload do evento
+7.1.2 Chamar provider (no MVP: mock/log; depois plugar provider real)
+7.1.3 Se sucesso → marcar SENT e registrar timestamp
+
+7.2 Limite de tentativas:
+7.2.1 Definir N tentativas (simples)
+7.2.2 Erros transitórios → retry/backoff
+7.2.3 Erros permanentes (ex.: “destinatário inválido”) → falha sem loop infinito
+
+8) Idempotência (obrigatória)
+
+8.1 O mesmo evento pode ser consumido mais de uma vez (at-least-once).
+8.2 Regra: não enviar notificação duplicada para o mesmo gatilho.
+8.3 Estratégias comuns no MVP:
+8.3.1 Dedupe por eventId (guardar “processed events”)
+8.3.2 Ou chave natural: (eventType + orderId + destinatário) → “já existe Notification SENT?”
+
+9) Retry, DLQ e re-drive (foco do serviço)
+
+9.1 Retry:
+9.1.1 Backoff (ex.: incremental/exponencial)
+9.1.2 Registrar erro por tentativa
+
+9.2 DLQ:
+9.2.1 Depois de N falhas ou erro irrecuperável → enviar para DLQ
+9.2.2 Manter payload original + metadata + erro final
+
+9.3 Re-drive:
+9.3.1 Reprocessar itens da DLQ quando causa for corrigida
+9.3.2 Garantir idempotência (re-drive não pode gerar duplicata)
+
+10) Observabilidade (regras do Notifications)
+
+10.1 Log estruturado com correlationId e notificationId
+10.2 Métricas mínimas:
+10.2.1 sent_total, failed_total
+10.2.2 retries_total
+10.2.3 dlq_size
+
+11) O que NÃO é responsabilidade do Notifications
+
+11.1 Garantir consistência do pedido/pagamento/entrega
+11.2 Ser “fonte de verdade” do domínio
+11.3 Bloquear fluxo se der erro (notificação falhar não pode derrubar O2C)

@@ -1,0 +1,82 @@
+BC (Bounded contexts)
+
+Orders ->
+
+Entity:
+
+- Order
+- OrderItem
+
+VO:
+
+- Status(DRAFT, CONFIRMED, COMPLETED, REJECTED, CANCELLED)
+- Value (valor, moeda)
+- Discount (valor, moeda)
+- Address (cidade, estado, cep, rua, pais)
+
+
+Aggregate
+
+- Order
+
+Aggregate Root (AR)
+
+- Order
+
+Invariantes
+
+    Invariantes de criacao
+        - Pedido deve ser criado como DRAFT
+        - Pedido deve ter no minimo 1 item e endereco valido
+        - Pedido Deve ter informacoes do cliente validas
+    Invariante de edicao
+        - Pedido Nao pode ser editavel quando COMPLETED, , REJECTED, CANCELLED, CONFIRMED
+    Invariante de cancelamento
+        - Pedido Nao pode ser cancelado se depois de DRAFT
+
+- DRAFT -> CONFIRMED (ConfirmarPedido)
+- DRAFT -> CANCELLED (CancelarPedido)
+- DRAFT -> REJECTED (Evento externo que rejeita o pedido, documento do cliente invalido)
+- CONFIRMED -> COMPLETED (Evento externo que completa o pedido (entrega concluida))
+- CONFIRMED -> REJECTED (Evento externo que rejeita o pedido (pagamento rejeitado)
+- CONFIRMED -> CANCELLED (Usuario cancelou o pedido (vai gerar pedido de devolucao no v2)
+
+Domain service
+
+
+Domain event
+
+- OrderCreated
+- OrderCancelled
+- OrderRejected
+- OrderCompleted (Quando receber delivered do fulfillment)
+
+Repository
+
+- PedidoRepository para buscar e salvar pedidos
+
+Factory
+
+Command / use case
+
+- CriarPedidoUseCase
+- CancelarPedidoUseCase
+- ConfirmarPedidoUseCase
+
+
+Anti-corruption-layer (ACL)
+
+-----------------
+JPA entity
+
+Order
+Id
+Code
+User
+List<Item>
+Create_date
+Update_date
+Status
+Value
+Discount
+Address

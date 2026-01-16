@@ -1,0 +1,26 @@
+Orders
+
+- Order Created
+- Order Confirmed
+- Order Canceled
+- Order Shipped
+- Order Payed
+- Waiting payment
+- Order payed
+- Order Completed
+- Order Rejected
+
+Inventory
+
+- Stock reserved
+- Stock reserve
+- Stock free
+- Stock created
+
+Catalog
+
+- Product Created
+- Product Deleted (remove stock)
+- Product Phanged
+- SKU Created
+- SKU Changed

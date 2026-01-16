@@ -1,0 +1,118 @@
+Payments (payments-service) — Regras de negócio (DDD leve)
+1) Responsabilidade do serviço
+
+1.1 O Payments é o dono do ciclo de vida do pagamento: autorização, captura e estorno.
+1.2 Ele aplica idempotência, controla tentativas e publica o resultado para o resto do sistema.
+1.3 Ele não muda estado do pedido diretamente; só emite eventos.
+
+2) Capacidades do MVP
+
+2.1 Iniciar pagamento para um pedido (trigger por evento do Orders)
+2.2 Autorizar pagamento (simulado)
+2.3 Capturar pagamento (simulado)
+2.4 Falhar pagamento (com motivo)
+2.5 Estornar (refund/void) em caso de cancelamento (mínimo)
+
+No MVP, você pode simplificar “authorize + capture” em uma etapa, mas manter os nomes separados ajuda a ficar realista sem muita complexidade.
+
+3) Conceitos do BC
+
+3.1 Payment: entidade/aggregate do pagamento vinculado a um orderId
+3.2 PaymentAttempt: tentativa (número, timestamps, resultado)
+3.3 Authorization: autorização aprovada/negada
+3.4 Capture: efetivação do débito
+3.5 Refund/Void: reversão (depende do estado)
+
+4) Estados do pagamento (mínimo)
+
+4.1 NOT_STARTED (opcional)
+4.2 AUTHORIZING
+4.3 AUTHORIZED
+4.4 CAPTURING
+4.5 CAPTURED
+4.6 FAILED
+4.7 CANCELLED (quando pagamento é encerrado por cancelamento antes de capturar)
+4.8 REFUNDED (se capturado e depois estornado)
+
+Para DDD leve, tente manter poucos estados finais: CAPTURED, FAILED, CANCELLED, REFUNDED.
+
+5) Regras para iniciar/autorizar/capturar
+
+5.1 Disparo típico: evento do Orders (ex.: “OrderConfirmed”) ou “StockReserved” (dependendo do seu fluxo).
+5.2 O pagamento só pode ser iniciado se:
+5.2.1 Existe orderId válido
+5.2.2 Ainda não existe pagamento finalizado para esse orderId (ou existe mas está reprocessando)
+
+5.3 Autorização:
+5.3.1 Pode aprovar ou negar (simulação controlada por regra/config)
+5.3.2 Se negar, Payment vai para FAILED e publica evento de falha
+
+5.4 Captura:
+5.4.1 Só pode capturar se estiver AUTHORIZED (ou equivalente)
+5.4.2 Se capturar com sucesso → CAPTURED e publica evento de sucesso
+5.4.3 Se falhar tecnicamente → retry; se falhar por regra de negócio → FAILED
+
+6) Regras de tentativas e idempotência (parte mais importante do Payments)
+
+6.1 Idempotência por comando/evento:
+6.1.1 O mesmo gatilho pode chegar repetido (Kafka)
+6.1.2 Para o mesmo orderId + “intenção” (ex.: capturar), o resultado deve ser consistente
+
+6.2 Tentativas:
+6.2.1 Cada tentativa deve registrar: attemptNumber, resultado, motivo, timestamps
+6.2.2 Deve existir limite (ex.: N tentativas) — no MVP, defina um número simples
+6.2.3 Ao exceder o limite, marcar FAILED final
+
+6.3 Falhas:
+6.3.1 Falha técnica (timeout, indisponibilidade) → retry/backoff
+6.3.2 Falha de negócio (cartão recusado simulado) → não adianta retry infinito; vira FAILED
+
+7) Cancelamento e estorno (compensação)
+
+7.1 Disparo típico: “OrderCancelled”
+7.2 Regras:
+7.2.1 Se ainda não capturou: cancelar/void (vai para CANCELLED)
+7.2.2 Se já capturou: estornar (vai para REFUNDED)
+7.2.3 Se já está FAILED: ignorar (idempotente)
+
+7.3 Publicar evento correspondente:
+7.3.1 “PaymentCancelled” (se void)
+7.3.2 “PaymentRefunded” (se refund)
+7.3.3 Ou um genérico “PaymentCompensated” (se preferir simples)
+
+8) Eventos que o Payments publica (resultado para o fluxo)
+
+8.1 Sucesso:
+8.1.1 PaymentAuthorized (se separar etapas)
+8.1.2 PaymentCaptured (para seguir para Fulfillment)
+
+8.2 Falha:
+8.2.1 PaymentFailed (com reasonCode + mensagem curta)
+
+8.3 Compensação:
+8.3.1 PaymentCancelled / PaymentRefunded
+
+9) Eventos que o Payments consome (gatilhos)
+
+9.1 Do Orders:
+9.1.1 OrderConfirmed (inicia pagamento)
+9.1.2 OrderCancelled (compensa)
+
+9.2 (Opcional) Do Inventory:
+9.2.1 StockReserved (inicia pagamento somente após reserva)
+9.2.2 StockReservationFailed (pode encerrar pagamento se já iniciou — depende do seu desenho)
+
+10) Regras de consistência e ordem
+
+10.1 Eventos podem chegar fora de ordem:
+10.1.1 Ex.: OrderCancelled chegando depois de PaymentCaptured
+10.1.2 Regra: aplicar transição válida e, se necessário, compensar (refund)
+
+10.2 Estados finais são “absorventes”:
+10.2.1 FAILED/CANCELLED/REFUNDED não voltam para “em processamento” no MVP
+
+11) O que NÃO é responsabilidade do Payments
+
+11.1 Alterar estoque
+11.2 Criar shipment/decidir logística
+11.3 “Mandar” no estado do pedido — apenas informar por eventos

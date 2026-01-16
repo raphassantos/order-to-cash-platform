@@ -1,0 +1,110 @@
+Fulfillment/Shipping (fulfillment-service) — Regras de negócio (DDD leve)
+1) Responsabilidade do serviço
+
+1.1 O Fulfillment é o dono do processo de expedição/entrega: picking, packing, criação de shipment, tracking e status logístico.
+1.2 Ele decide quando e como criar shipment(s) (mesmo que no MVP seja simplificado).
+1.3 Ele não autoriza pagamento e não reserva estoque; ele só reage a eventos e publica progresso.
+
+2) Capacidades do MVP
+
+2.1 Criar um “Fulfillment Order” (representação interna) quando o pedido estiver pronto para expedir
+2.2 Criar Shipment (normalmente 1 por pedido no MVP)
+2.3 Atualizar status do shipment: CREATED → SHIPPED → DELIVERED
+2.4 Expor tracking (mesmo que fake)
+2.5 Reagir a cancelamento (parar/encerrar se ainda possível)
+
+3) Pré-condições para iniciar Fulfillment (gate de entrada)
+
+3.1 O Fulfillment só deve iniciar quando condições mínimas forem atendidas, por exemplo:
+3.1.1 Estoque reservado com sucesso e
+3.1.2 Pagamento capturado (ou “pago”) e
+3.1.3 Pedido não está cancelado/rejeitado
+
+No MVP, você pode escolher o gatilho direto: por exemplo, consumir “PaymentCaptured” e validar que “StockReserved” já ocorreu (ou vice-versa). O importante é o Fulfillment não assumir que chegou na ordem certa.
+
+4) Conceitos do BC
+
+4.1 FulfillmentOrder: unidade interna que representa “pedido pronto para expedição”
+4.2 Shipment: remessa/expedição (no MVP, 1 shipment por orderId)
+4.3 Package (opcional no MVP): caixas/volumes
+4.4 Tracking: código e timeline simplificada
+
+5) Estados (mínimos e fáceis)
+5.1 FulfillmentOrderStatus
+
+5.1.1 NOT_READY (opcional)
+5.1.2 READY (pré-condições atendidas)
+5.1.3 IN_PROGRESS (picking/packing)
+5.1.4 COMPLETED (entregue)
+5.1.5 CANCELLED
+
+5.2 ShipmentStatus
+
+5.2.1 CREATED
+5.2.2 SHIPPED
+5.2.3 DELIVERED
+5.2.4 CANCELLED (se ainda não enviado)
+
+6) Regras para criação de shipment
+
+6.1 Quando o Fulfillment determinar que o pedido está READY:
+6.1.1 Criar Shipment único para orderId (MVP)
+6.1.2 Gerar trackingNumber (simulado)
+6.1.3 Publicar evento “ShipmentCreated”
+
+6.2 Restrições:
+6.2.1 Não criar mais de um shipment para o mesmo orderId no MVP
+6.2.2 Se receber o mesmo gatilho repetido, deve ser idempotente (não duplicar shipment)
+
+7) Regras para transições SHIPPED e DELIVERED
+
+7.1 Shipment só pode ir para SHIPPED se estiver CREATED
+7.2 Shipment só pode ir para DELIVERED se estiver SHIPPED
+7.3 Cada transição deve publicar evento:
+7.3.1 ShipmentShipped
+7.3.2 ShipmentDelivered
+
+No MVP, essas transições podem ser “simuladas” por um job/manual endpoint interno, mas a regra de negócio continua igual.
+
+8) Regras de cancelamento
+
+8.1 Disparo típico: “OrderCancelled”
+8.2 Se o shipment ainda estiver CREATED:
+8.2.1 Pode cancelar e publicar “ShipmentCancelled”
+8.3 Se já estiver SHIPPED:
+8.3.1 No MVP, você pode tratar como “não cancelável” (vira caso de suporte)
+8.3.2 Alternativa (v2): retorno/devolução (reverse logistics)
+
+9) Integrações por evento (o que consome / o que publica)
+9.1 Consome (gatilhos)
+
+9.1.1 StockReserved (ou equivalente)
+9.1.2 PaymentCaptured (ou equivalente)
+9.1.3 OrderCancelled
+
+9.2 Publica (progresso)
+
+9.2.1 ShipmentCreated
+9.2.2 ShipmentShipped
+9.2.3 ShipmentDelivered
+9.2.4 ShipmentCancelled (se aplicável)
+
+10) Idempotência e reprocessamento (obrigatório)
+
+10.1 Eventos podem repetir:
+10.1.1 Se “PaymentCaptured” chegar 2x, não pode criar shipment 2x
+10.2 Regra prática do MVP:
+10.2.1 “1 shipment por orderId” é uma trava natural
+10.2.2 Dedupe por eventId também pode existir para robustez
+
+11) Falhas e efeitos no fluxo
+
+11.1 Falhas técnicas → retry + DLQ (não são falhas de negócio)
+11.2 Falhas de negócio (ex.: pedido não READY) → ignorar/adiar/registrar (você decide)
+11.3 O Fulfillment nunca deve “inventar” que está pronto sem checar as condições mínimas
+
+12) O que NÃO é responsabilidade do Fulfillment
+
+12.1 Reservar/consumir estoque (pode só reagir e, no máximo, emitir evento que indica “consumir agora”, se você quiser depois)
+12.2 Processar pagamento
+12.3 Ser o “cérebro” do fluxo (ele é mais um participante na coreografia)

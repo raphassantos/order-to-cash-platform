@@ -1,0 +1,97 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+target/
+*.log
+
+# Java / Maven / Gradle
+# Maven
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Spring Boot
+*.jar
+*.war
+*.ear
+*.class
+hs_err_pid*
+
+# Test / Coverage
+/bin/
+*.exec
+*.jacoco
+jacoco*.*
+/coverage/
+*.hprof
+
+# Node / Angular (pro futuro)
+node_modules/
+dist/
+.angular/
+.nx/
+.cache/
+coverage/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+.eslintcache
+
+# Env files (NUNCA commitar segredos)
+.env
+.env.*
+*.local
+**/application-*.yml
+**/application-*.yaml
+**/application-*.properties
+
+!**/application.yml
+!**/application.yaml
+!**/application.properties
+!**/application-local.example.yml
+!**/application-dev.example.yml
+!**/application-prod.example.yml
+
+# Docker
+**/.docker/
+**/*-local.Dockerfile
+docker-compose.override.yml
+
+# Kubernetes / Helm
+# Helm build artifacts
+**/charts/**/charts/
+**/charts/**/tmp/
+**/charts/**/.helmignore
+**/*.tgz
+
+# Local kube config / secrets
+.kube/
+**/*secret*.yaml
+**/*secrets*.yaml
+
+# Misc
+*.swp
+*.swo
+*.tmp
+*.bak
+*.orig
